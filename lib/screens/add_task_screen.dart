@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/task.dart';
-import '../services/database_service.dart';
+import '../database/database_service.dart';
 
 class AddTaskScreen extends StatefulWidget {
   const AddTaskScreen({super.key});

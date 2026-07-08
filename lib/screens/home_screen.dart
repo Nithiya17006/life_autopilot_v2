@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../core/app_state.dart';
+import '../database/database_service.dart';
 import '../models/task.dart';
-import '../services/database_service.dart';
 import 'add_task_screen.dart';
 import 'schedule_screen.dart';
 
@@ -19,11 +20,27 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+
     loadTasks();
+
+    // Listen for scheduler updates
+    AppState.refresh.addListener(_refreshScreen);
+  }
+
+  void _refreshScreen() {
+    loadTasks();
+  }
+
+  @override
+  void dispose() {
+    AppState.refresh.removeListener(_refreshScreen);
+    super.dispose();
   }
 
   Future<void> loadTasks() async {
     final data = await DatabaseService.getTasks();
+
+    if (!mounted) return;
 
     setState(() {
       tasks = data;
@@ -35,10 +52,8 @@ class _HomeScreenState extends State<HomeScreen> {
     switch (priority) {
       case TaskPriority.high:
         return "High";
-
       case TaskPriority.medium:
         return "Medium";
-
       case TaskPriority.low:
         return "Low";
     }
@@ -48,10 +63,8 @@ class _HomeScreenState extends State<HomeScreen> {
     switch (priority) {
       case TaskPriority.high:
         return Colors.red;
-
       case TaskPriority.medium:
         return Colors.orange;
-
       case TaskPriority.low:
         return Colors.green;
     }
@@ -61,10 +74,8 @@ class _HomeScreenState extends State<HomeScreen> {
     switch (status) {
       case TaskStatus.completed:
         return Colors.green;
-
       case TaskStatus.missed:
         return Colors.red;
-
       case TaskStatus.pending:
         return Colors.orange;
     }
@@ -74,10 +85,8 @@ class _HomeScreenState extends State<HomeScreen> {
     switch (status) {
       case TaskStatus.completed:
         return "Completed";
-
       case TaskStatus.missed:
         return "Missed";
-
       case TaskStatus.pending:
         return "Pending";
     }
@@ -98,7 +107,6 @@ class _HomeScreenState extends State<HomeScreen> {
         title: const Text("Life Auto-Pilot 🤖"),
         centerTitle: true,
       ),
-
       body: RefreshIndicator(
         onRefresh: loadTasks,
         child: isLoading
@@ -108,7 +116,6 @@ class _HomeScreenState extends State<HomeScreen> {
             : ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
-
                   const Text(
                     "Today's Dashboard",
                     style: TextStyle(
@@ -124,7 +131,6 @@ class _HomeScreenState extends State<HomeScreen> {
                       padding: const EdgeInsets.all(18),
                       child: Column(
                         children: [
-
                           const Text(
                             "Today's Tasks",
                             style: TextStyle(
@@ -132,9 +138,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               fontWeight: FontWeight.bold,
                             ),
                           ),
-
                           const SizedBox(height: 10),
-
                           Text(
                             "${todayTasks.length}",
                             style: const TextStyle(
@@ -170,14 +174,12 @@ class _HomeScreenState extends State<HomeScreen> {
                               fontWeight: FontWeight.bold,
                             ),
                           ),
-
                           subtitle: Text(
                             "${task.startDateTime.day}/${task.startDateTime.month}/${task.startDateTime.year}\n"
                             "${TimeOfDay.fromDateTime(task.startDateTime).format(context)}"
                             " - "
                             "${TimeOfDay.fromDateTime(task.endDateTime).format(context)}",
                           ),
-
                           leading: CircleAvatar(
                             backgroundColor:
                                 priorityColor(task.priority),
@@ -188,11 +190,9 @@ class _HomeScreenState extends State<HomeScreen> {
                               ),
                             ),
                           ),
-
                           trailing: Chip(
                             backgroundColor:
-                                statusColor(task.status)
-                                    .withOpacity(.2),
+                                statusColor(task.status).withOpacity(.2),
                             label: Text(
                               statusText(task.status),
                             ),
@@ -209,7 +209,6 @@ class _HomeScreenState extends State<HomeScreen> {
                       icon: const Icon(Icons.add),
                       label: const Text("Add Task"),
                       onPressed: () async {
-
                         await Navigator.push(
                           context,
                           MaterialPageRoute(
@@ -230,7 +229,6 @@ class _HomeScreenState extends State<HomeScreen> {
                       icon: const Icon(Icons.schedule),
                       label: const Text("View Schedule"),
                       onPressed: () async {
-
                         await Navigator.push(
                           context,
                           MaterialPageRoute(

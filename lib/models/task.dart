@@ -43,6 +43,7 @@ class Task {
 
   DateTime createdAt;
   DateTime? completedAt;
+  DateTime? deadline;
 
   String? location;
 
@@ -61,6 +62,7 @@ class Task {
     this.missedCount = 0,
     DateTime? createdAt,
     this.completedAt,
+    this.deadline,
     this.location,
   }) : createdAt = createdAt ?? DateTime.now();
 
@@ -81,6 +83,7 @@ class Task {
       "missedCount": missedCount,
       "createdAt": createdAt.toIso8601String(),
       "completedAt": completedAt?.toIso8601String(),
+      "deadline": deadline?.toIso8601String(),
       "location": location,
     };
   }
@@ -110,6 +113,9 @@ class Task {
       completedAt: map["completedAt"] == null
           ? null
           : DateTime.parse(map["completedAt"]),
+      deadline: map["deadline"] == null
+          ? null
+         : DateTime.parse(map["deadline"]),
       location: map["location"],
     );
   }

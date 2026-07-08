@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
+import '../core/app_state.dart';
+import '../database/database_service.dart';
 import '../models/task.dart';
-import '../services/database_service.dart';
-import '../services/scheduler.dart';
-import '../services/app_state.dart';
+import '../scheduler/scheduler.dart';
 
 class ScheduleScreen extends StatefulWidget {
   const ScheduleScreen({super.key});
@@ -16,29 +16,31 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
   List<Task> tasks = [];
   bool isLoading = true;
 
- @override
-void initState() {
-  super.initState();
+  @override
+  void initState() {
+    super.initState();
 
-  loadSchedule();
+    loadSchedule();
 
-  AppState.refresh.addListener(_refreshScreen);
-}
+    AppState.refresh.addListener(_refreshScreen);
+  }
 
-void _refreshScreen() {
-  loadSchedule();
-}
+  void _refreshScreen() {
+    loadSchedule();
+  }
 
-@override
-void dispose() {
-  AppState.refresh.removeListener(_refreshScreen);
-  super.dispose();
-}
+  @override
+  void dispose() {
+    AppState.refresh.removeListener(_refreshScreen);
+    super.dispose();
+  }
 
   Future<void> loadSchedule() async {
     final allTasks = await DatabaseService.getTasks();
 
     final schedule = SchedulerService.generateSchedule(allTasks);
+
+    if (!mounted) return;
 
     setState(() {
       tasks = schedule;
@@ -81,25 +83,30 @@ void dispose() {
 
   Future<void> markCompleted(Task task) async {
     task.status = TaskStatus.completed;
-
     task.completedAt = DateTime.now();
 
     await DatabaseService.updateTask(task);
 
     AppState.notify();
+
+    await loadSchedule();
   }
 
   Future<void> markMissed(Task task) async {
-  task.status = TaskStatus.missed;
+    task.status = TaskStatus.missed;
+    task.missedCount++;
 
-  task.missedCount++;
+    await DatabaseService.updateTask(task);
 
-  await DatabaseService.updateTask(task);
+    // AI reschedule
+    final updatedTasks = await DatabaseService.getTasks();
 
-  SchedulerService.autoReschedule(tasks);
+    SchedulerService.autoReschedule(updatedTasks);
 
-  AppState.notify();
-}
+    AppState.notify();
+
+    await loadSchedule();
+  }
 
   String formatDate(DateTime dt) {
     return "${dt.day}/${dt.month}/${dt.year}";
@@ -137,9 +144,7 @@ void dispose() {
                         ),
                         child: ListTile(
                           leading: CircleAvatar(
-                            child: Text(
-                              "${index + 1}",
-                            ),
+                            child: Text("${index + 1}"),
                           ),
                           title: Text(
                             task.title,
@@ -157,12 +162,14 @@ void dispose() {
                           isThreeLine: true,
                           trailing: PopupMenuButton<String>(
                             onSelected: (value) async {
-                              if (value == "complete") {
-                                await markCompleted(task);
-                              }
+                              switch (value) {
+                                case "complete":
+                                  await markCompleted(task);
+                                  break;
 
-                              if (value == "missed") {
-                                await markMissed(task);
+                                case "missed":
+                                  await markMissed(task);
+                                  break;
                               }
                             },
                             itemBuilder: (_) => const [
