@@ -21,11 +21,15 @@ class DatabaseService {
 
     return await openDatabase(
       path,
-      version: 2, // 🔥 Increased version
+      version: 3,
       onCreate: _createDatabase,
       onUpgrade: _upgradeDatabase,
     );
   }
+
+  //==================================================
+  // CREATE DATABASE
+  //==================================================
 
   static Future<void> _createDatabase(
     Database db,
@@ -47,25 +51,59 @@ class DatabaseService {
         reminderMinutes INTEGER,
         missedCount INTEGER,
         createdAt TEXT,
+        startedAt TEXT,
         completedAt TEXT,
         location TEXT
       )
     ''');
+
+    await db.execute('''
+      CREATE TABLE task_history(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        taskId INTEGER,
+        action TEXT,
+        reason TEXT,
+        timestamp TEXT
+      )
+    ''');
   }
+
+  //==================================================
+  // DATABASE UPGRADE
+  //==================================================
 
   static Future<void> _upgradeDatabase(
     Database db,
     int oldVersion,
     int newVersion,
   ) async {
+
     if (oldVersion < 2) {
       await db.execute(
         "ALTER TABLE tasks ADD COLUMN deadline TEXT",
       );
     }
+
+    if (oldVersion < 3) {
+      await db.execute(
+        "ALTER TABLE tasks ADD COLUMN startedAt TEXT",
+      );
+
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS task_history(
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          taskId INTEGER,
+          action TEXT,
+          reason TEXT,
+          timestamp TEXT
+        )
+      ''');
+    }
   }
 
-  // ---------------- INSERT ----------------
+  //==================================================
+  // INSERT TASK
+  //==================================================
 
   static Future<int> insertTask(Task task) async {
     final db = await database;
@@ -76,7 +114,9 @@ class DatabaseService {
     );
   }
 
-  // ---------------- GET ----------------
+  //==================================================
+  // GET ALL TASKS
+  //==================================================
 
   static Future<List<Task>> getTasks() async {
     final db = await database;
@@ -89,7 +129,28 @@ class DatabaseService {
     return maps.map(Task.fromMap).toList();
   }
 
-  // ---------------- UPDATE ----------------
+  //==================================================
+  // GET SINGLE TASK
+  //==================================================
+
+  static Future<Task?> getTask(int id) async {
+    final db = await database;
+
+    final maps = await db.query(
+      "tasks",
+      where: "id = ?",
+      whereArgs: [id],
+      limit: 1,
+    );
+
+    if (maps.isEmpty) return null;
+
+    return Task.fromMap(maps.first);
+  }
+
+  //==================================================
+  // UPDATE TASK
+  //==================================================
 
   static Future<void> updateTask(Task task) async {
     final db = await database;
@@ -102,27 +163,34 @@ class DatabaseService {
     );
   }
 
-// ---------------- BULK UPDATE ----------------
+  //==================================================
+  // BULK UPDATE
+  //==================================================
 
-static Future<void> updateTasks(List<Task> tasks) async {
-  final db = await database;
+  static Future<void> updateTasks(
+    List<Task> tasks,
+  ) async {
+    final db = await database;
 
-  final batch = db.batch();
+    final batch = db.batch();
 
-  for (final task in tasks) {
-    batch.update(
-      "tasks",
-      task.toMap(),
-      where: "id = ?",
-      whereArgs: [task.id],
+    for (final task in tasks) {
+      batch.update(
+        "tasks",
+        task.toMap(),
+        where: "id = ?",
+        whereArgs: [task.id],
+      );
+    }
+
+    await batch.commit(
+      noResult: true,
     );
   }
 
-  await batch.commit(
-    noResult: true,
-  );
-}
-  // ---------------- DELETE ----------------
+  //==================================================
+  // DELETE
+  //==================================================
 
   static Future<void> deleteTask(int id) async {
     final db = await database;
@@ -134,34 +202,44 @@ static Future<void> updateTasks(List<Task> tasks) async {
     );
   }
 
-  // ---------------- GET BY ID ----------------
+  //==================================================
+  // TRANSACTION
+  //==================================================
 
-static Future<Task?> getTask(int id) async {
-  final db = await database;
+  static Future<void> runTransaction(
+    Future<void> Function(Transaction txn) action,
+  ) async {
+    final db = await database;
 
-  final maps = await db.query(
-    "tasks",
-    where: "id = ?",
-    whereArgs: [id],
-    limit: 1,
-  );
+    await db.transaction(action);
+  }
 
-  if (maps.isEmpty) return null;
+  //==================================================
+  // TASK HISTORY
+  //==================================================
 
-  return Task.fromMap(maps.first);
-}
+  static Future<void> addHistory({
+    required int taskId,
+    required String action,
+    required String reason,
+  }) async {
 
-// ---------------- TRANSACTION ----------------
+    final db = await database;
 
-static Future<void> runTransaction(
-  Future<void> Function(Transaction txn) action,
-) async {
-  final db = await database;
+    await db.insert(
+      "task_history",
+      {
+        "taskId": taskId,
+        "action": action,
+        "reason": reason,
+        "timestamp": DateTime.now().toIso8601String(),
+      },
+    );
+  }
 
-  await db.transaction(action);
-}
-
-  // ---------------- CLEAR (Testing) ----------------
+  //==================================================
+  // CLEAR (Testing)
+  //==================================================
 
   static Future<void> clearTasks() async {
     final db = await database;

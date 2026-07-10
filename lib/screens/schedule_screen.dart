@@ -5,189 +5,302 @@ import '../database/database_service.dart';
 import '../models/task.dart';
 import '../scheduler/scheduler.dart';
 
+import '../widgets/schedule_header.dart';
+import '../widgets/timeline_tile.dart';
+
+import 'current_task_screen.dart';
+
 class ScheduleScreen extends StatefulWidget {
   const ScheduleScreen({super.key});
 
   @override
-  State<ScheduleScreen> createState() => _ScheduleScreenState();
+  State<ScheduleScreen> createState() =>
+      _ScheduleScreenState();
 }
 
-class _ScheduleScreenState extends State<ScheduleScreen> {
+class _ScheduleScreenState
+    extends State<ScheduleScreen> {
+
   List<Task> tasks = [];
-  bool isLoading = true;
+
+  bool loading = true;
 
   @override
   void initState() {
     super.initState();
 
-    loadSchedule();
+    loadTasks();
 
-    AppState.refresh.addListener(_refreshScreen);
-  }
-
-  void _refreshScreen() {
-    loadSchedule();
+    AppState.refresh.addListener(
+      _refresh,
+    );
   }
 
   @override
   void dispose() {
-    AppState.refresh.removeListener(_refreshScreen);
+    AppState.refresh.removeListener(
+      _refresh,
+    );
+
     super.dispose();
   }
 
-  Future<void> loadSchedule() async {
-    final allTasks = await DatabaseService.getTasks();
+  void _refresh() {
+    loadTasks();
+  }
 
-    final schedule = SchedulerService.generateSchedule(allTasks);
+  Future<void> loadTasks() async {
+
+    final all =
+        await DatabaseService.getTasks();
+
+    final schedule =
+        SchedulerService.generateSchedule(
+      all,
+    );
 
     if (!mounted) return;
 
     setState(() {
+
       tasks = schedule;
-      isLoading = false;
+
+      loading = false;
+
     });
   }
 
-  String priorityText(TaskPriority priority) {
-    switch (priority) {
-      case TaskPriority.high:
-        return "High";
-      case TaskPriority.medium:
-        return "Medium";
-      case TaskPriority.low:
-        return "Low";
+  Future<void> startTask(Task task) async {
+
+    final changed =
+        await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) =>
+            CurrentTaskScreen(
+          task: task,
+        ),
+      ),
+    );
+
+    if (changed == true) {
+      await loadTasks();
     }
   }
 
-  String statusText(TaskStatus status) {
-    switch (status) {
-      case TaskStatus.pending:
-        return "Pending";
-      case TaskStatus.completed:
-        return "Completed";
-      case TaskStatus.missed:
-        return "Missed";
-    }
-  }
+  Future<void> completeTask(
+      Task task) async {
 
-  Color statusColor(TaskStatus status) {
-    switch (status) {
-      case TaskStatus.completed:
-        return Colors.green;
-      case TaskStatus.missed:
-        return Colors.red;
-      case TaskStatus.pending:
-        return Colors.orange;
-    }
-  }
+    task.status =
+        TaskStatus.completed;
 
-  Future<void> markCompleted(Task task) async {
-    task.status = TaskStatus.completed;
-    task.completedAt = DateTime.now();
+    task.completedAt =
+        DateTime.now();
 
-    await DatabaseService.updateTask(task);
+    await DatabaseService.updateTask(
+      task,
+    );
 
     AppState.notify();
 
-    await loadSchedule();
+    await loadTasks();
   }
 
-  Future<void> markMissed(Task task) async {
-    task.status = TaskStatus.missed;
+  Future<void> skipTask(
+      Task task) async {
+
+    task.status =
+        TaskStatus.skipped;
+
+    await DatabaseService.updateTask(
+      task,
+    );
+
+    AppState.notify();
+
+    await loadTasks();
+  }
+
+  Future<void> markMissed(
+      Task task) async {
+
+    task.status =
+        TaskStatus.missed;
+
     task.missedCount++;
 
-    await DatabaseService.updateTask(task);
+    await DatabaseService.updateTask(
+      task,
+    );
 
-    // AI reschedule
-    final updatedTasks = await DatabaseService.getTasks();
+    final all =
+        await DatabaseService.getTasks();
 
-    SchedulerService.autoReschedule(updatedTasks);
+    final updated =
+        await SchedulerService
+            .autoReschedule(all);
+
+    await DatabaseService.updateTasks(
+      updated,
+    );
 
     AppState.notify();
 
-    await loadSchedule();
+    await loadTasks();
   }
 
-  String formatDate(DateTime dt) {
-    return "${dt.day}/${dt.month}/${dt.year}";
-  }
-
-  String formatTime(BuildContext context, DateTime dt) {
-    return TimeOfDay.fromDateTime(dt).format(context);
-  }
-
-  @override
+    @override
   Widget build(BuildContext context) {
+    final today = DateTime.now();
+
+    final todayTasks = tasks.where((task) {
+      return task.startDateTime.year == today.year &&
+          task.startDateTime.month == today.month &&
+          task.startDateTime.day == today.day;
+    }).toList();
+
+    todayTasks.sort(
+      (a, b) =>
+          a.startDateTime.compareTo(
+        b.startDateTime,
+      ),
+    );
+
+    final completed = todayTasks
+        .where(
+          (t) =>
+              t.status ==
+              TaskStatus.completed,
+        )
+        .length;
+
+    final remaining = todayTasks
+        .where(
+          (t) =>
+              t.status ==
+                  TaskStatus.pending ||
+              t.status ==
+                  TaskStatus.inProgress,
+        )
+        .length;
+
     return Scaffold(
       appBar: AppBar(
-        title: const Text("Today's Schedule"),
+        title: const Text(
+          "Schedule",
+        ),
+        centerTitle: true,
       ),
-      body: isLoading
+
+      body: loading
           ? const Center(
-              child: CircularProgressIndicator(),
+              child:
+                  CircularProgressIndicator(),
             )
-          : tasks.isEmpty
-              ? const Center(
-                  child: Text("No scheduled tasks"),
+
+          : todayTasks.isEmpty
+
+              ? RefreshIndicator(
+                  onRefresh: loadTasks,
+                  child: ListView(
+                    children: const [
+
+                      SizedBox(height: 150),
+
+                      Center(
+                        child: Icon(
+                          Icons.event_busy,
+                          size: 90,
+                          color: Colors.grey,
+                        ),
+                      ),
+
+                      SizedBox(height: 20),
+
+                      Center(
+                        child: Text(
+                          "No Tasks Scheduled Today",
+                          style: TextStyle(
+                            fontSize: 22,
+                            fontWeight:
+                                FontWeight.bold,
+                          ),
+                        ),
+                      ),
+
+                      SizedBox(height: 10),
+
+                      Center(
+                        child: Text(
+                          "Enjoy your free time 🎉",
+                        ),
+                      ),
+                    ],
+                  ),
                 )
+
               : RefreshIndicator(
-                  onRefresh: loadSchedule,
-                  child: ListView.builder(
-                    itemCount: tasks.length,
-                    itemBuilder: (_, index) {
-                      final task = tasks[index];
+                  onRefresh: loadTasks,
 
-                      return Card(
-                        margin: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 6,
-                        ),
-                        child: ListTile(
-                          leading: CircleAvatar(
-                            child: Text("${index + 1}"),
-                          ),
-                          title: Text(
-                            task.title,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          subtitle: Text(
-                            "${formatDate(task.startDateTime)}\n"
-                            "${formatTime(context, task.startDateTime)}"
-                            " - "
-                            "${formatTime(context, task.endDateTime)}\n"
-                            "Priority: ${priorityText(task.priority)}",
-                          ),
-                          isThreeLine: true,
-                          trailing: PopupMenuButton<String>(
-                            onSelected: (value) async {
-                              switch (value) {
-                                case "complete":
-                                  await markCompleted(task);
-                                  break;
+                  child: ListView(
+                    padding:
+                        const EdgeInsets.all(
+                            20),
 
-                                case "missed":
-                                  await markMissed(task);
-                                  break;
-                              }
+                    children: [
+
+                      ScheduleHeader(
+                        totalTasks:
+                            todayTasks.length,
+                        completed:
+                            completed,
+                        remaining:
+                            remaining,
+                      ),
+
+                      const SizedBox(
+                        height: 20,
+                      ),
+
+                      ...todayTasks.map(
+                        (task) {
+                          return TimelineTile(
+                            task: task,
+
+                            onTap: () {
+                              startTask(task);
                             },
-                            itemBuilder: (_) => const [
-                              PopupMenuItem(
-                                value: "complete",
-                                child: Text("✅ Complete"),
-                              ),
-                              PopupMenuItem(
-                                value: "missed",
-                                child: Text("❌ Missed"),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
+
+                            onStart: () {
+                              startTask(task);
+                            },
+
+                            onComplete: () {
+                              completeTask(
+                                  task);
+                            },
+
+                            onSkip: () {
+                              skipTask(task);
+                            },
+                          );
+                        },
+                      ),
+
+                      const SizedBox(
+                        height: 120,
+                      ),
+                    ],
                   ),
                 ),
+                      floatingActionButton: FloatingActionButton.extended(
+        heroTag: "scheduleFab",
+        onPressed: () async {
+          await loadTasks();
+        },
+        icon: const Icon(Icons.refresh),
+        label: const Text("Refresh"),
+      ),
     );
   }
 }

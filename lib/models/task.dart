@@ -8,7 +8,9 @@ enum TaskPriority {
 
 enum TaskStatus {
   pending,
+  inProgress,
   completed,
+  skipped,
   missed,
 }
 
@@ -42,7 +44,14 @@ class Task {
   int missedCount;
 
   DateTime createdAt;
+
+  /// User actually started the task
+  DateTime? startedAt;
+
+  /// User completed the task
   DateTime? completedAt;
+
+  /// Optional deadline (different from schedule)
   DateTime? deadline;
 
   String? location;
@@ -61,12 +70,14 @@ class Task {
     this.reminderMinutes = 10,
     this.missedCount = 0,
     DateTime? createdAt,
+    this.startedAt,
     this.completedAt,
     this.deadline,
     this.location,
   }) : createdAt = createdAt ?? DateTime.now();
 
-  // ---------- Convert Task → Map ----------
+  // ---------------- Convert Task → Map ----------------
+
   Map<String, dynamic> toMap() {
     return {
       "id": id,
@@ -82,13 +93,15 @@ class Task {
       "reminderMinutes": reminderMinutes,
       "missedCount": missedCount,
       "createdAt": createdAt.toIso8601String(),
+      "startedAt": startedAt?.toIso8601String(),
       "completedAt": completedAt?.toIso8601String(),
       "deadline": deadline?.toIso8601String(),
       "location": location,
     };
   }
 
-  // ---------- Convert Map → Task ----------
+  // ---------------- Convert Map → Task ----------------
+
   factory Task.fromMap(Map<String, dynamic> map) {
     return Task(
       id: map["id"],
@@ -96,26 +109,38 @@ class Task {
       description: map["description"] ?? "",
       startDateTime: DateTime.parse(map["startDateTime"]),
       endDateTime: DateTime.parse(map["endDateTime"]),
+
       priority: TaskPriority.values.firstWhere(
         (e) => e.name == map["priority"],
       ),
+
       status: TaskStatus.values.firstWhere(
         (e) => e.name == map["status"],
       ),
+
       category: TaskCategory.values.firstWhere(
         (e) => e.name == map["category"],
       ),
+
       isFlexible: map["isFlexible"] == 1,
       isRepeated: map["isRepeated"] == 1,
-      reminderMinutes: map["reminderMinutes"],
-      missedCount: map["missedCount"],
+      reminderMinutes: map["reminderMinutes"] ?? 10,
+      missedCount: map["missedCount"] ?? 0,
+
       createdAt: DateTime.parse(map["createdAt"]),
+
+      startedAt: map["startedAt"] == null
+          ? null
+          : DateTime.parse(map["startedAt"]),
+
       completedAt: map["completedAt"] == null
           ? null
           : DateTime.parse(map["completedAt"]),
+
       deadline: map["deadline"] == null
           ? null
-         : DateTime.parse(map["deadline"]),
+          : DateTime.parse(map["deadline"]),
+
       location: map["location"],
     );
   }

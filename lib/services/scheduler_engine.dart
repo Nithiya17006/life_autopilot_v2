@@ -4,6 +4,7 @@ import '../core/app_state.dart';
 import '../database/database_service.dart';
 import '../models/task.dart';
 import '../scheduler/scheduler.dart';
+import 'history_service.dart';
 
 class SchedulerEngine {
   SchedulerEngine._internal();
@@ -22,7 +23,6 @@ class SchedulerEngine {
 
     _timer?.cancel();
 
-    // Every 30 seconds (testing)
     _timer = Timer.periodic(
       const Duration(seconds: 30),
       (_) async {
@@ -49,12 +49,15 @@ class SchedulerEngine {
     print("Current Time : $now");
     print("==============================");
 
-    // Step 1 : Detect missed tasks
+    // Detect missed tasks
     for (Task task in tasks) {
+
       print(
           "${task.title} | ${task.status.name} | Ends : ${task.endDateTime}");
 
-      if (task.status != TaskStatus.pending) {
+      // Pending and In Progress tasks can become missed
+      if (task.status != TaskStatus.pending &&
+          task.status != TaskStatus.inProgress) {
         continue;
       }
 
@@ -63,10 +66,23 @@ class SchedulerEngine {
       );
 
       if (now.isAfter(graceTime)) {
+
         print("❌ ${task.title} became MISSED");
 
         task.status = TaskStatus.missed;
+
         task.missedCount++;
+
+        await DatabaseService.updateTask(task);
+
+        // Log history
+        if (task.id != null) {
+          await HistoryService.log(
+            taskId: task.id!,
+            action: "Missed",
+            reason: "Time Expired",
+          );
+        }
 
         scheduleNeedsUpdate = true;
       }
@@ -77,24 +93,27 @@ class SchedulerEngine {
     }
 
     print("");
-    print("========== Building Timeline ==========");
+    print("========== AI Scheduler ==========");
 
-    // Step 2 : AI Scheduler
+    // Reload latest data
+    tasks = await DatabaseService.getTasks();
+
+    // AI reschedule
     final newSchedule =
-        SchedulerService.autoReschedule(tasks);
+        await SchedulerService.autoReschedule(tasks);
 
-    // Step 3 : Save everything
+    // Save schedule
     await DatabaseService.updateTasks(
       newSchedule,
     );
 
     print("✅ SQLite Updated");
 
-    // Step 4 : Refresh UI
+    // Refresh UI
     AppState.notify();
 
     print("✅ UI Updated");
 
-    print("=======================================");
+    print("================================");
   }
 }

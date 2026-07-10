@@ -1,47 +1,76 @@
 import '../models/task.dart';
+import '../services/history_service.dart';
+import 'break_engine.dart';
 import 'priority_engine.dart';
 import 'timeline_builder.dart';
-import 'break_engine.dart';
 
 class SchedulerService {
-  /// Returns tasks sorted by start time
+  /// Returns tasks ordered by schedule
   static List<Task> generateSchedule(List<Task> tasks) {
     final schedule = List<Task>.from(tasks);
 
     schedule.sort(
-      (a, b) => a.startDateTime.compareTo(b.startDateTime),
+      (a, b) =>
+          a.startDateTime.compareTo(b.startDateTime),
     );
 
     return schedule;
   }
 
-  /// Life Auto-Pilot Scheduler V3
-  static List<Task> autoReschedule(List<Task> tasks) {
+  /// ===============================
+  /// Life Auto-Pilot Scheduler V4
+  /// ===============================
+  static Future<List<Task>> autoReschedule(
+      List<Task> tasks) async {
     final now = DateTime.now();
 
-    // Clone list
     final schedule = List<Task>.from(tasks);
 
-    // Completed tasks stay untouched
+    // -----------------------------
+    // Keep these untouched
+    // -----------------------------
+
     final completedTasks = schedule
-        .where((t) => t.status == TaskStatus.completed)
+        .where(
+          (t) => t.status == TaskStatus.completed,
+        )
         .toList();
 
-    // Fixed tasks (calendar events)
+    final skippedTasks = schedule
+        .where(
+          (t) => t.status == TaskStatus.skipped,
+        )
+        .toList();
+
+    // -----------------------------
+    // Calendar Events (Fixed)
+    // -----------------------------
+
     final fixedTasks = schedule
-        .where((t) =>
-            !t.isFlexible &&
-            t.status != TaskStatus.completed)
+        .where(
+          (t) =>
+              !t.isFlexible &&
+              t.status != TaskStatus.completed &&
+              t.status != TaskStatus.skipped,
+        )
         .toList();
 
-    // Flexible pending/missed tasks
+    // -----------------------------
+    // AI Scheduler Tasks
+    // -----------------------------
+
     final flexibleTasks = schedule
-        .where((t) =>
-            t.isFlexible &&
-            t.status != TaskStatus.completed)
+        .where(
+          (t) =>
+              t.isFlexible &&
+              (
+                  t.status == TaskStatus.pending ||
+                  t.status == TaskStatus.missed),
+        )
         .toList();
 
-    // Highest score first
+    // Highest priority first
+
     flexibleTasks.sort(
       (a, b) =>
           PriorityEngine.calculateScore(b)
@@ -51,6 +80,7 @@ class SchedulerService {
     );
 
     // Already occupied timeline
+
     final scheduled = <Task>[];
 
     scheduled.addAll(fixedTasks);
@@ -58,20 +88,21 @@ class SchedulerService {
     scheduled.sort(
       (a, b) =>
           a.startDateTime.compareTo(
-            b.startDateTime,
-          ),
+              b.startDateTime),
     );
 
     DateTime pointer = now;
 
     print("");
-    print("========== AI Scheduler ==========");
+    print("==================================");
+    print("🤖 AI Scheduler Started");
+    print("==================================");
 
     for (Task task in flexibleTasks) {
-      final duration =
-          task.endDateTime.difference(
-        task.startDateTime,
-      );
+      final oldStart = task.startDateTime;
+
+      final duration = task.endDateTime
+          .difference(task.startDateTime);
 
       final start =
           TimelineBuilder.buildTimeline(
@@ -84,55 +115,73 @@ class SchedulerService {
       task.endDateTime =
           start.add(duration);
 
+      // Save history only if moved
+
+      if (task.id != null &&
+          oldStart != task.startDateTime) {
+        await HistoryService.log(
+          taskId: task.id!,
+          action: "Rescheduled",
+          reason: "AI Scheduler",
+        );
+      }
+
       scheduled.add(task);
 
       scheduled.sort(
-        (a, b) => a.startDateTime.compareTo(
-          b.startDateTime,
-        ),
+        (a, b) =>
+            a.startDateTime.compareTo(
+                b.startDateTime),
       );
 
       pointer = task.endDateTime;
 
+      print("");
+      print("📌 ${task.title}");
       print(
-          "✔ ${task.title}");
-
-      print(
-          "Score : ${PriorityEngine.calculateScore(task)}");
-
-      print(
-          "${task.startDateTime} -> ${task.endDateTime}");
-
-      print("-------------------------");
+          "Priority Score : ${PriorityEngine.calculateScore(task)}");
+      print("Old : $oldStart");
+      print("New : ${task.startDateTime}");
+      print("----------------------------------");
     }
+
+    // -----------------------------
+    // Merge Final Timeline
+    // -----------------------------
 
     final finalSchedule = <Task>[];
 
-finalSchedule.addAll(completedTasks);
-finalSchedule.addAll(scheduled);
+    finalSchedule.addAll(completedTasks);
+    finalSchedule.addAll(skippedTasks);
+    finalSchedule.addAll(scheduled);
 
-finalSchedule.sort(
-  (a, b) =>
-      a.startDateTime.compareTo(
-        b.startDateTime,
-      ),
-);
+    finalSchedule.sort(
+      (a, b) =>
+          a.startDateTime.compareTo(
+              b.startDateTime),
+    );
 
-// Generate smart breaks
-final breaks =
-    BreakEngine.generateBreaks(finalSchedule);
+    // -----------------------------
+    // Smart Breaks
+    // -----------------------------
 
-print("");
-print("========== SMART BREAKS ==========");
+    final breaks =
+        BreakEngine.generateBreaks(
+      finalSchedule,
+    );
 
-for (final b in breaks) {
-  print(
-      "☕ Break : ${b.start} -> ${b.end}");
-}
+    print("");
+    print("☕ Smart Breaks");
 
-print("");
-print("========== DONE ==========");
+    for (final b in breaks) {
+      print(
+          "${b.start}  →  ${b.end}");
+    }
 
-return finalSchedule;
+    print("");
+    print("✅ Scheduler Finished");
+    print("==================================");
+
+    return finalSchedule;
   }
 }
